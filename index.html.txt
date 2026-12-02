@@ -1,0 +1,292 @@
+`index.html`로 저장한 뒤 브라우저에서 열면 바로 플레이할 수 있습니다. 설치나 인터넷 연결은 필요 없습니다. **선택지 버튼**을 누르거나 키보드의 **1, 2, 3**으로 행동하세요.
+
+```html
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101b20">
+<title>종을 삼킨 우물 | 텍스트 로그라이크</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #edf1e8; --muted: #afbeb8; --gold: #efd18e;
+    --line: #405153; --panel: #142327;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--ink);
+    background: radial-gradient(ellipse at top, #223b3d, #101b20 62%);
+    font: 16px/1.7 system-ui, sans-serif; word-break: keep-all;
+  }
+  main { width: min(100% - 32px, 680px); margin: 36px auto; }
+  header, footer, .stats { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  header, footer { justify-content: space-between; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+  .label, h2, summary { color: var(--gold); }
+  .label { font-size: .79rem; letter-spacing: .13em; }
+  h1, h2 { font-family: Georgia, "Batang", serif; line-height: 1.35; }
+  h1 { font-size: clamp(2rem, 7vw, 3rem); margin: 4px 0; }
+  h2 { font-size: 1.55rem; margin: 5px 0 12px; }
+  .stats { margin: 18px 0; }
+  .stat { padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  article {
+    background: var(--panel); border: 1px solid var(--line);
+    border-top: 3px solid var(--gold); padding: clamp(18px, 4vw, 30px);
+    border-radius: 8px;
+  }
+  #story { white-space: pre-line; }
+  #result:not(:empty) {
+    border-left: 3px solid #83b6ab; padding: 7px 12px; background: #203536;
+  }
+  #choices { display: grid; gap: 9px; margin-top: 20px; }
+  button {
+    font: inherit; color: var(--ink); background: #233638;
+    border: 1px solid #4d6666; border-radius: 6px; cursor: pointer;
+    padding: 10px 14px; text-align: left;
+  }
+  button:hover:not(:disabled), button:focus-visible { border-color: var(--gold); }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--gold); }
+  button:disabled { opacity: .48; cursor: not-allowed; }
+  .key { color: var(--gold); margin-right: 10px; font-family: monospace; }
+  footer, details { color: var(--muted); font-size: .88rem; margin-top: 16px; }
+  summary { cursor: pointer; }
+  #flask { font-size: .88rem; }
+  ol { padding-left: 24px; }
+  @media (max-width: 480px) { main { margin: 18px auto; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="label">우물 탐사록 · 텍스트 로그라이크</div><h1>종을 삼킨 우물</h1></div>
+    <span id="phase"></span>
+  </header>
+  <div class="stats" id="stats" aria-label="탐험 상태"></div>
+  <article>
+    <div aria-live="polite" aria-atomic="true">
+      <div class="label" id="location"></div>
+      <h2 id="title"></h2>
+      <p id="result"></p>
+      <p id="story"></p>
+    </div>
+    <div id="choices" aria-label="행동 선택"></div>
+  </article>
+  <footer><span>숫자 1~3: 선택 · H: 약 마시기</span><button id="flask">약 마시기</button></footer>
+  <details><summary>탐사 수첩</summary><ol id="log"></ol></details>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const random = n => Math.floor(Math.random() * n);
+function shuffled(items) {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+let s, actions;
+const act = (label, run, enabled = true) => ({ label, run, enabled });
+const floors = ["", "두레박 선착장", "메아리 수로", "잠긴 종루"];
+const bottleName = () => ({empty:"빈 병", full:"붉은 약병", lost:"없음"})[s.bottle];
+function note(text) {
+  s.message = text;
+  const li = document.createElement("li");
+  li.textContent = text;
+  el("log").prepend(li);
+}
+function start() {
+  s = {
+    hp:8, oil:4, bottle:"empty", relic:null, crab:false, tongue:false,
+    floor:1, scene:"landing", message:"", visits:0, end:"",
+    rooms:shuffled(["well", "moths", "rope", "shrine"]),
+    treasure:shuffled(["조개 부적", "심지 집게"])[0]
+  };
+  el("log").replaceChildren();
+  render();
+}
+function finish(won) {
+  s.scene = "end";
+  s.end = won ? "win" : "loss";
+  note(won ? "종의 혀를 가지고 지상에 도착했다." : "체력이 0이 되었다. 이번 탐험은 여기까지다.");
+}
+function hurt(n) {
+  s.hp = Math.max(0, s.hp - n);
+  return `체력 \\({n} 감소.`;
+}
+function refill() {
+  const old = s.hp;
+  s.hp = Math.min(8, s.hp + 3);
+  return `체력 \\){s.hp - old} 회복.`;
+}
+function drink() {
+  if (s.scene === "end" || s.bottle !== "full" || s.hp >= 8) return;
+  s.bottle = "empty";
+  note("붉은 약을 마셨다. " + refill());
+  render();
+}
+function chamber(text) {
+  s.floor = 2; s.scene = "room"; s.visits = 0; note(text);
+}
+function onward(text) {
+  s.visits++;
+  if (s.visits === 2) { s.floor = 3; s.scene = "bell"; }
+  note(text);
+}
+function takeTongue(text) {
+  s.tongue = true; s.floor = 2; s.scene = "return"; note(text);
+}
+function climb(text) { s.floor = 1; s.scene = "shaft"; note(text); }
+const rooms = {
+  well: () => ({
+    title:"약사의 우물",
+    story:"돌대야에서 붉은 물이 한 모금씩 솟는다. 넘친 물은 바닥에 닿기도 전에 소금이 된다.",
+    choices:[
+      act("손으로 받아 마신다 · 체력 최대 3 회복", () => onward("소금 맛이 가시고 손끝이 따뜻해졌다. " + refill())),
+      act("빈 병에 약을 담는다", () => { s.bottle="full"; onward("붉은 약 한 병을 챙겼다."); }, s.bottle==="empty"),
+      act("마른 심지를 챙긴다 · 기름 +1", () => { s.oil++; onward("대야 곁의 기름 먹은 심지를 건졌다. 기름 1 획득."); })
+    ]
+  }),
+  moths: () => ({
+    title:"등불나방 서고",
+    story:"천장에 매달린 나방들이 불빛을 따라 고개를 돌린다. 기름 항아리까지 가려면 저 날개 아래를 지나야 한다.",
+    choices:[
+      act("등불을 가리고 지나간다 · 안전", () => onward("나방들은 당신 대신 물에 비친 달빛을 따라갔다.")),
+      act("항아리를 가져온다 · 기름 +3, 체력 -2", () => {
+        s.oil+=3; onward("소매가 날갯가루에 그을렸다. 기름 3 획득. " + hurt(2));
+      })
+    ]
+  }),
+  rope: () => ({
+    title:"매듭지기의 방",
+    story:"길을 막은 밧줄이 숨을 쉴 때마다 조여든다. 저 너머 벽에는 등잔 한 개가 아직 타고 있다.",
+    choices:[
+      act("매듭을 태운다 · 기름 -1", () => { s.oil--; onward("매듭이 풀리며 아래로 가는 문이 열렸다."); }, s.oil>0),
+      act("밧줄 사이를 비집고 등잔을 챙긴다 · 체력 -1, 기름 +2", () => {
+        s.oil+=2; onward("낡은 등잔에서 기름 2를 따랐다. " + hurt(1));
+      })
+    ]
+  }),
+  shrine: () => ({
+    title:"잊힌 이름의 제단",
+    story:`밀랍 손바닥에 \\({s.treasure === "조개 부적" ? "조개 부적이 놓여 있다. 이 부적은 종의 소리를 삼킨다고 한다." : "심지 집게가 놓여 있다. 젖은 심지에서도 기름 두 방울을 짜낼 물건이다."}`,
+    choices:[
+      act("유물을 집는다", () => {
+        s.relic=s.treasure;
+        if (s.relic==="심지 집게") s.oil+=2;
+        onward(s.relic==="조개 부적" ? "조개 부적이 손목에 달라붙었다." : "심지 집게로 기름 2를 짜냈다.");
+      }),
+      act("유물 대신 제단의 약초를 씹는다 · 체력 최대 3 회복", () => onward("쓴 약초를 삼켰다. " + refill()))
+    ]
+  })
+};
+function page() {
+  switch (s.scene) {
+    case "landing": return {
+      title:"눈먼 게와 첫 번째 사다리",
+      story:"첫 번째 종에 마을이 깨어났고, 두 번째 종에 모두가 이름을 잊었다. 세 번째 종이 울렸을 때 당신은 이미 우물 속이었다.\n\n눈먼 게가 등불을 향해 집게를 내민다. 등껍질에는 ‘불빛을 먹이면 길을 안내함’이라고 적혀 있다. 왼쪽은 약병 표시가 있는 수로, 오른쪽은 물속에서 긁는 소리가 나는 사다리다.",
+      choices:[
+        act("게에게 기름을 준다 · 기름 -1, 길잡이 획득", () => {
+          s.oil--; s.crab=true; chamber("게가 장화에 올라탔다. 집게 끝이 마른 계단을 가리킨다.");
+        }),
+        act("빈 병으로 사다리 밑을 유인한다 · 절반 확률로 병을 잃음", () => {
+          const lost=random(2)===0;
+          if(lost) s.bottle="lost";
+          chamber(lost ? "물속의 손이 병을 낚아챘다. 그 틈에 사다리를 내려갔다." : "물속의 손이 물소리를 쫓는 사이 병까지 건져 내려왔다.");
+        }),
+        act("약방 수로를 건넌다 · 약 획득, 기름 -2", () => {
+          s.oil-=2; s.bottle="full"; chamber("약방에서 병을 채웠다. 돌아오는 동안 두레박에 둔 등불은 기름을 절반이나 태웠다.");
+        })
+      ]
+    };
+    case "room": return rooms[s.rooms[s.visits]]();
+    case "bell": return {
+      title:"거꾸로 매달린 종",
+      story:"검은 종 안에서 놋쇠 혀가 흔들린다. 표면에 마을 사람들의 이름이 빼곡하다. 마지막 빈자리에는 방금 당신 이름의 첫 획이 새겨졌다.",
+      choices:[
+        act("기름을 경첩에 부어 혀를 빼낸다 · 기름 -2", () => {
+          s.oil-=2; takeTongue("경첩이 소리 없이 풀렸다. 놋쇠 혀를 안고 되돌아선다.");
+        }, s.oil>=2),
+        act("조개 부적에 종소리를 가둔다 · 부적 소모", () => {
+          s.relic=null; takeTongue("조개가 마지막 종소리를 품고 닫혔다. 혀가 손에 떨어졌다.");
+        }, s.relic==="조개 부적"),
+        act("양손으로 혀를 잡아 뜯는다 · 체력 -3", () => takeTongue("놋쇠 혀가 빠졌다. 귀 안에서 파도가 인다. " + hurt(3)))
+      ]
+    };
+    case "return": return {
+      title:"물이 차오르는 갈림길",
+      story:"내려올 때의 계단이 물에 잠겼다. 수면 아래에는 흰 발자국이, 천장 가까이에는 좁은 배수구가 보인다.",
+      choices:[
+        act("게가 두드리는 벽을 민다 · 길잡이 필요", () => climb("눈먼 게가 숨은 문을 열었다. 반대편은 첫 층의 선착장이다."), s.crab),
+        act("수면을 비춰 발자국을 따라간다 · 기름 -1", () => {
+          s.oil--; climb("물속의 흰 발자국을 짚어 계단을 올랐다.");
+        }, s.oil>=1),
+        act("배수구를 기어오른다 · 체력 -2", () => climb("무릎이 돌에 쓸렸지만 선착장에 닿았다. " + hurt(2)))
+      ]
+    };
+    case "shaft": return {
+      title:"마지막 두레박",
+      story:"우물 아가리에 새벽빛이 번진다. 두레박의 추는 비어 있다. 무게를 채우거나, 남은 힘으로 젖은 밧줄을 타야 한다.",
+      choices:[
+        act("등불을 추에 매단다 · 남은 기름 1 이상 필요", () => { s.oil=0; finish(true); }, s.oil>=1),
+        act("병에 물을 가득 채워 추에 매단다 · 병 필요", () => { s.bottle="lost"; finish(true); }, s.bottle!=="lost"),
+        act("놋쇠 혀를 등에 지고 밧줄을 오른다 · 체력 -2", () => { hurt(2); finish(s.hp>0); })
+      ]
+    };
+    case "end": return {
+      title:s.end==="win" ? "귀환 · 이름이 돌아온 아침" : "실종 · 우물이 기억하는 이름",
+      story:s.end==="win"
+        ? "우물가에 놋쇠 혀를 내려놓자 금속에 새겨진 이름들이 이슬처럼 흩어진다. 등 뒤에서 누군가 당신의 이름을 부른다." + (s.crab ? "\n\n장화 속에서 집게가 두 번 딱딱거린다. 이 녀석에게도 이름을 지어 줘야겠다." : "")
+        : "등불이 꺼진다. 한참 뒤, 선착장의 눈먼 게가 등껍질 위에 새 글씨를 더듬어 쓴다. 다음 탐험가가 길을 잃지 않도록.",
+      choices:[act("새 우물에 도전한다 · 방을 다시 섞기", start)]
+    };
+  }
+}
+function render() {
+  if (s.hp<=0 && s.scene!=="end") finish(false);
+  const p=page();
+  el("phase").textContent=s.scene==="end" ? "탐험 종료" : s.tongue ? "↑ 지상으로 귀환" : "↓ 종의 혀를 찾아서";
+  el("location").textContent=`지하 \\){s.floor}층 · \\({floors[s.floor]}` + (s.scene==="room" ? ` · 방 \\){s.visits+1}/2` : "");
+  el("stats").replaceChildren();
+  const stats=[`체력 \\({s.hp}/8`, `기름 \\){s.oil}`, `병: \\({bottleName()}`];
+  if(s.crab) stats.push("동료: 눈먼 게");
+  if(s.relic) stats.push(s.relic);
+  if(s.tongue) stats.push("종의 혀");
+  for(const text of stats) {
+    const tag=document.createElement("span");
+    tag.className="stat"; tag.textContent=text; el("stats").append(tag);
+  }
+  el("title").textContent=p.title;
+  el("story").textContent=p.story;
+  el("result").textContent=s.message;
+  actions=p.choices;
+  el("choices").replaceChildren();
+  actions.forEach((a,i)=>{
+    const b=document.createElement("button"), key=document.createElement("span");
+    key.className="key"; key.textContent=String(i+1).padStart(2,"0");
+    b.append(key,document.createTextNode(a.label));
+    b.disabled=!a.enabled; b.onclick=()=>choose(i);
+    el("choices").append(b);
+  });
+  el("flask").disabled=s.scene==="end" || s.bottle!=="full" || s.hp>=8;
+  el("flask").textContent="약 마시기 · 체력 최대 3 회복";
+}
+function choose(i) {
+  const a=actions[i];
+  if(!a || !a.enabled) return;
+  a.run(); render();
+}
+el("flask").onclick=drink;
+document.addEventListener("keydown",e=>{
+  if(e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if(["1","2","3"].includes(e.key)) { e.preventDefault(); choose(Number(e.key)-1); }
+  if(e.key.toLowerCase()==="h") drink();
+});
+start();
+</script>
+</body>
+</html>
+```
